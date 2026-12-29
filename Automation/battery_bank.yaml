@@ -36,20 +36,20 @@ input_number:
     initial: 3.10
     unit_of_measurement: V
     mode: box
-  battery_grid_charge_on:
-    name: "Battery: аварійний заряд з мережі нижче (min cell)"
-    min: 2.90
+  battery_winter_charge_start:
+    name: "Battery: зима — почати заряд з мережі нижче (min cell)"
+    min: 3.00
     max: 3.30
     step: 0.01
-    initial: 3.12
+    initial: 3.10
     unit_of_measurement: V
     mode: box
-  battery_grid_charge_off:
-    name: "Battery: зупинити заряд з мережі вище (avg cell)"
-    min: 3.20
-    max: 3.45
+  battery_winter_charge_stop:
+    name: "Battery: зима — зупинити заряд з мережі вище (avg cell)"
+    min: 3.15
+    max: 3.40
     step: 0.01
-    initial: 3.30
+    initial: 3.22
     unit_of_measurement: V
     mode: box
 
@@ -204,7 +204,7 @@ automation:
     alias: "Battery Bank Management"
     description: >-
       Захист по min cell, вмикання інвертора при сонці (SBU + Only Solar),
-      зниження bulk/float при насиченні, політика заряду (зима)
+      зниження bulk/float при насиченні, зима: підзаряд з мережі 3.10 -> 3.22 V
     mode: queued
     max: 10
     trigger:
@@ -256,12 +256,14 @@ automation:
       restore: "{{ states('input_number.battery_cell_restore') | float(3.10) }}"
       charger_now: "{{ states('select.solarinverter_charger_source_priority') }}"
       bulk_now: "{{ states('select.powmr_inverter_bulk_charging_voltage') | float(0) }}"
-      grid_on_thr: "{{ states('input_number.battery_grid_charge_on') | float(3.12) }}"
-      grid_off_thr: "{{ states('input_number.battery_grid_charge_off') | float(3.30) }}"
+      winter_start: "{{ states('input_number.battery_winter_charge_start') | float(3.10) }}"
+      winter_stop: "{{ states('input_number.battery_winter_charge_stop') | float(3.22) }}"
+      # Зима OFF -> завжди Only Solar.
+      # Зима ON  -> заряд з мережі, коли min cell < 3.10, і тримаємо до avg cell >= 3.22.
       charger_target: >
-        {% if winter %}Solar and Utility
-        {% elif min_cell < grid_on_thr %}Solar and Utility
-        {% elif charger_now == 'Solar and Utility' and avg_cell < grid_off_thr %}Solar and Utility
+        {% if not winter %}Only Solar
+        {% elif min_cell < winter_start %}Solar and Utility
+        {% elif charger_now == 'Solar and Utility' and avg_cell < winter_stop %}Solar and Utility
         {% else %}Only Solar{% endif %}
       grid_current_target: >
         {{ (states('input_select.battery_winter_grid_current') if winter else '2') | int(2) }}

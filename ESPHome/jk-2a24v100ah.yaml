@@ -71,6 +71,17 @@ logger:
 api:
 
 
+# Стан циклу верхнього балансування bms0: 0 = заряд, 1 = балансування (заряд заблоковано)
+globals:
+  - id: tb_state
+    type: uint8_t
+    restore_value: true
+    initial_value: '0'
+  - id: tb_ticks
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
 esp32_ble_tracker:
   scan_parameters:
     active: false
@@ -176,6 +187,60 @@ number:
       device_id: device1
     # ...
 
+  # --- bms0: параметри циклу верхнього балансування ---
+  - platform: template
+    name: "${bms0} top balance stop voltage"
+    id: tb_stop_v
+    device_id: device0
+    entity_category: config
+    unit_of_measurement: V
+    mode: box
+    min_value: 3.35
+    max_value: 3.55
+    step: 0.005
+    initial_value: 3.45
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: "${bms0} top balance resume voltage"
+    id: tb_resume_v
+    device_id: device0
+    entity_category: config
+    unit_of_measurement: V
+    mode: box
+    min_value: 3.30
+    max_value: 3.45
+    step: 0.005
+    initial_value: 3.36
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: "${bms0} top balance done delta"
+    id: tb_done_delta
+    device_id: device0
+    entity_category: config
+    unit_of_measurement: V
+    mode: box
+    min_value: 0.005
+    max_value: 0.060
+    step: 0.001
+    initial_value: 0.020
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: "${bms0} top balance max hours"
+    id: tb_max_hours
+    device_id: device0
+    entity_category: config
+    unit_of_measurement: h
+    mode: box
+    min_value: 1
+    max_value: 48
+    step: 1
+    initial_value: 12
+    optimistic: true
+    restore_value: true
+
 sensor:
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
@@ -183,12 +248,14 @@ sensor:
       name: "${bms0} min cell voltage"
     max_cell_voltage:
       name: "${bms0} max cell voltage"
+      id: bms0_max_cell
     min_voltage_cell:
       name: "${bms0} min voltage cell"
     max_voltage_cell:
       name: "${bms0} max voltage cell"
     delta_cell_voltage:
       name: "${bms0} delta cell voltage"
+      id: bms0_delta
     average_cell_voltage:
       name: "${bms0} average cell voltage"
     cell_voltage_1:
@@ -433,6 +500,7 @@ switch:
     jk_bms_ble_id: bms0
     charging:
       name: "${bms0} charging"
+      id: bms0_charging
       device_id: device0
     discharging:
       name: "${bms0} discharging"
@@ -473,8 +541,35 @@ switch:
     device_id: device0
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
+  # Цикл: заряд до stop -> charging OFF -> балансування в спокої -> charging ON
+  - platform: template
+    name: "${bms0} auto top balance"
+    id: tb_enable
+    device_id: device0
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_off:
+      - lambda: |-
+          if (id(tb_state) == 1) {
+            id(tb_state) = 0;
+            id(tb_ticks) = 0;
+            id(bms0_charging).turn_on();
+            ESP_LOGW("top_balance", "disabled during balancing: charging ON");
+          }
 
 text_sensor:
+  - platform: template
+    name: "${bms0} top balance state"
+    id: tb_state_text
+    device_id: device0
+    update_interval: 30s
+    lambda: |-
+      if (!id(tb_enable).state) return std::string("off");
+      if (id(tb_state) == 0) return std::string("charging");
+      char buf[48];
+      snprintf(buf, sizeof(buf), "balancing %u min", (unsigned) (id(tb_ticks) / 2));
+      return std::string(buf);
+
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
     errors:
@@ -511,15 +606,55 @@ text_sensor:
       name: "${bms1} hardware version"
       device_id: device1
 
-# bms0, комірка 16: поганий контакт спотворює напругу під струмом.
-# Балансир завжди вимикається від 0.3 A. Вмикається сам лише після ~2 хв
-# спокою і тільки якщо ввімкнено "auto balance at idle".
+# bms0, комірка 16.
+# 1) Верхнє балансування ("auto top balance"):
+#    max cell >= stop  -> charging OFF, балансування в спокої;
+#    delta <= done І max cell < resume (у спокої, >= 10 хв) -> charging ON;
+#    таймаут max hours -> charging ON (лише якщо max cell < resume).
+#    Поки йде балансування, charging примусово тримається вимкненим.
+# 2) Балансир завжди вимикається від 0.3 A. Вмикається сам лише після ~2 хв
+#    спокою і тільки якщо ввімкнено "auto balance at idle".
 interval:
   - interval: 30s
     then:
       - lambda: |-
           static uint8_t idle_ticks = 0;
           const float i = id(bms0_current).state;
+          const float vmax = id(bms0_max_cell).state;
+          const float delta = id(bms0_delta).state;
+
+          // ---- 1. Верхнє балансування ----
+          if (id(tb_enable).state && !std::isnan(vmax) && !std::isnan(delta)) {
+            if (id(tb_state) == 0) {
+              if (vmax >= id(tb_stop_v).state) {
+                ESP_LOGW("top_balance", "max cell %.3f >= %.3f V: charging OFF, balancing",
+                         vmax, id(tb_stop_v).state);
+                id(tb_state) = 1;
+                id(tb_ticks) = 0;
+                id(bms0_charging).turn_off();
+                if (!id(bms0_auto_balance).state) id(bms0_auto_balance).turn_on();
+              }
+            } else {
+              if (id(bms0_charging).state) id(bms0_charging).turn_off();
+              id(tb_ticks)++;
+              const bool idle = !std::isnan(i) && std::fabs(i) < 0.3f;
+              const bool settled = id(tb_ticks) >= 20;  // >= 10 хв
+              const bool below_resume = vmax < id(tb_resume_v).state;
+              const bool done = idle && settled && below_resume &&
+                                delta <= id(tb_done_delta).state;
+              const bool timeout = below_resume &&
+                  id(tb_ticks) * 30UL >= (uint32_t) (id(tb_max_hours).state * 3600.0f);
+              if (done || timeout) {
+                ESP_LOGW("top_balance", "%s: delta %.3f V, max cell %.3f V -> charging ON",
+                         done ? "balanced" : "timeout", delta, vmax);
+                id(tb_state) = 0;
+                id(tb_ticks) = 0;
+                id(bms0_charging).turn_on();
+              }
+            }
+          }
+
+          // ---- 2. Балансир лише в спокої ----
           if (std::isnan(i)) {
             idle_ticks = 0;
             return;

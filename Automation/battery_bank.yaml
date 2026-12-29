@@ -1,0 +1,447 @@
+# =====================================================================
+# Battery bank: 3 x JK BMS (jk-2a48v305ah, jk-2a48v280ah, jk-06a48v280ah)
+# + PowMr POW-HVM10.2M (ESPHome "powmr-inverter")
+#
+# Файл: /config/packages/battery_bank.yaml
+# configuration.yaml:
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# Агрегуються лише 3 основні батареї: jk_2a48v305ah, jk_2a48v280ah, jk_06a48v280ah
+# (малі 100/32/15 Ah свідомо виключені). Суфікс _2 / без _2 не має значення.
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# Налаштування (змінюються з UI)
+# ---------------------------------------------------------------------
+input_boolean:
+  battery_winter_mode:
+    name: "Battery: зимовий режим"
+    icon: mdi:snowflake
+
+input_number:
+  battery_cell_cutoff:
+    name: "Battery: відключення (min cell)"
+    min: 2.80
+    max: 3.20
+    step: 0.01
+    initial: 3.00
+    unit_of_measurement: V
+    mode: box
+  battery_cell_restore:
+    name: "Battery: відновлення (min cell)"
+    min: 2.90
+    max: 3.30
+    step: 0.01
+    initial: 3.10
+    unit_of_measurement: V
+    mode: box
+  battery_grid_charge_on:
+    name: "Battery: аварійний заряд з мережі нижче (min cell)"
+    min: 2.90
+    max: 3.30
+    step: 0.01
+    initial: 3.12
+    unit_of_measurement: V
+    mode: box
+  battery_grid_charge_off:
+    name: "Battery: зупинити заряд з мережі вище (avg cell)"
+    min: 3.20
+    max: 3.45
+    step: 0.01
+    initial: 3.30
+    unit_of_measurement: V
+    mode: box
+
+input_select:
+  battery_winter_grid_current:
+    name: "Battery: струм заряду з мережі взимку (A AC)"
+    options: ["2", "10", "20", "30"]
+    initial: "10"
+    icon: mdi:current-ac
+
+# ---------------------------------------------------------------------
+# Агреговані сенсори по 3 батареях
+# ---------------------------------------------------------------------
+template:
+  - sensor:
+      - name: "Battery Bank Min Cell Voltage"
+        unique_id: battery_bank_min_cell_voltage
+        unit_of_measurement: V
+        device_class: voltage
+        state_class: measurement
+        icon: mdi:battery-arrow-down
+        state: >
+          {% set v = states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_min_cell_voltage(_\d+)?$')
+             | map(attribute='state') | select('is_number') | map('float') | list %}
+          {{ (v | min) | round(3) }}
+        availability: >
+          {{ states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_min_cell_voltage(_\d+)?$')
+             | map(attribute='state') | select('is_number') | list | count > 0 }}
+
+      - name: "Battery Bank Max Cell Voltage"
+        unique_id: battery_bank_max_cell_voltage
+        unit_of_measurement: V
+        device_class: voltage
+        state_class: measurement
+        icon: mdi:battery-arrow-up
+        state: >
+          {% set v = states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_max_cell_voltage(_\d+)?$')
+             | map(attribute='state') | select('is_number') | map('float') | list %}
+          {{ (v | max) | round(3) }}
+        availability: >
+          {{ states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_max_cell_voltage(_\d+)?$')
+             | map(attribute='state') | select('is_number') | list | count > 0 }}
+
+      - name: "Battery Bank Avg Cell Voltage"
+        unique_id: battery_bank_avg_cell_voltage
+        unit_of_measurement: V
+        device_class: voltage
+        state_class: measurement
+        icon: mdi:battery
+        state: >
+          {% set v = states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_average_cell_voltage(_\d+)?$')
+             | map(attribute='state') | select('is_number') | map('float') | list %}
+          {{ (v | sum / v | count) | round(3) }}
+        availability: >
+          {{ states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_average_cell_voltage(_\d+)?$')
+             | map(attribute='state') | select('is_number') | list | count > 0 }}
+
+      # + заряд, - розряд (як у JK)
+      - name: "Battery Bank Current"
+        unique_id: battery_bank_current
+        unit_of_measurement: A
+        device_class: current
+        state_class: measurement
+        state: >
+          {% set v = states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_current(_\d+)?$')
+             | map(attribute='state') | select('is_number') | map('float') | list %}
+          {{ v | sum | round(1) }}
+        availability: >
+          {{ states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_current(_\d+)?$')
+             | map(attribute='state') | select('is_number') | list | count > 0 }}
+
+      - name: "Battery Bank Power"
+        unique_id: battery_bank_power
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set v = states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_power(_\d+)?$')
+             | map(attribute='state') | select('is_number') | map('float') | list %}
+          {{ v | sum | round(0) }}
+
+      # Скільки BMS зараз на зв'язку (очікується 3)
+      - name: "Battery Bank BMS Online"
+        unique_id: battery_bank_bms_online
+        icon: mdi:lan-connect
+        state: >
+          {{ states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_min_cell_voltage(_\d+)?$')
+             | map(attribute='state') | select('is_number') | list | count }}
+
+      # Інформаційно: SoC з BMS дрейфує, автоматизація на нього НЕ спирається
+      - name: "Battery Bank SoC (BMS, weighted)"
+        unique_id: battery_bank_soc_weighted
+        unit_of_measurement: "%"
+        device_class: battery
+        state_class: measurement
+        state: >
+          {% set ns = namespace(ah=0, cap=0) %}
+          {% for s in states.sensor
+               | selectattr('entity_id', 'search', '^sensor\.jk_(2a48v305ah|2a48v280ah|06a48v280ah)_capacity_remaining(_\d+)?$') %}
+            {% set cap_id = s.entity_id | replace('_capacity_remaining', '_total_battery_capacity_setting') %}
+            {% if s.state | is_number and states(cap_id) | is_number %}
+              {% set ns.ah = ns.ah + (s.state | float) * (states(cap_id) | float) / 100 %}
+              {% set ns.cap = ns.cap + (states(cap_id) | float) %}
+            {% endif %}
+          {% endfor %}
+          {{ (ns.ah / ns.cap * 100) | round(0) if ns.cap > 0 else none }}
+
+# ---------------------------------------------------------------------
+# Скрипт: що зробити після ввімкнення інвертора
+# (окремо, щоб 90 с очікування не блокували автоматизацію)
+# ---------------------------------------------------------------------
+script:
+  inverter_after_power_on:
+    alias: "Inverter: налаштування після ввімкнення"
+    mode: restart
+    sequence:
+      # Чекаємо, поки інвертор стартує і ESP знову бачить його по Modbus
+      - wait_template: >
+          {{ states('select.solarinverter_charger_source_priority') not in ['unavailable', 'unknown'] }}
+        timeout: "00:03:00"
+        continue_on_timeout: false
+      - delay: "00:00:10"
+      - action: select.select_option
+        continue_on_error: true
+        target:
+          entity_id: select.solarinverter_output_source_priority
+        data:
+          option: "SBU priority"
+      - delay: "00:00:03"
+      - action: select.select_option
+        continue_on_error: true
+        target:
+          entity_id: select.solarinverter_charger_source_priority
+        data:
+          option: "Only Solar"
+
+# ---------------------------------------------------------------------
+# Автоматизація (замінює "Inverter Management")
+# ---------------------------------------------------------------------
+automation:
+  - id: battery_bank_management
+    alias: "Battery Bank Management"
+    description: >-
+      Захист по min cell, вмикання інвертора при сонці (SBU + Only Solar),
+      зниження bulk/float при насиченні, політика заряду (зима)
+    mode: queued
+    max: 10
+    trigger:
+      # Миттєвий захист
+      - platform: numeric_state
+        entity_id: sensor.battery_bank_min_cell_voltage
+        below: input_number.battery_cell_cutoff
+        for: "00:00:05"
+        id: Protect
+      # Регулярна перевірка всього іншого (кожну хвилину + на події)
+      - platform: time_pattern
+        minutes: "/1"
+        id: Evaluate
+      - platform: numeric_state
+        entity_id: sensor.battery_bank_current
+        above: 15
+        for: "00:01:00"
+        id: Evaluate
+      - platform: state
+        entity_id:
+          - input_boolean.battery_winter_mode
+          - binary_sensor.solarinverter_grid_active
+          - switch.zm_switch_inverter
+        id: Evaluate
+      # Сповіщення
+      - platform: numeric_state
+        entity_id: sensor.battery_bank_bms_online
+        below: 3
+        for: "00:02:00"
+        id: BmsOffline
+      - platform: template
+        value_template: "{{ states('sensor.powmr_inverter_error_code') | int(0) != 0 }}"
+        id: ErrorCode
+      - platform: numeric_state
+        entity_id: sensor.solarinverter_target_output_frequency
+        above: 53
+        id: Frequency60
+
+    variables:
+      winter: "{{ is_state('input_boolean.battery_winter_mode', 'on') }}"
+      min_cell: "{{ states('sensor.battery_bank_min_cell_voltage') | float(0) }}"
+      avg_cell: "{{ states('sensor.battery_bank_avg_cell_voltage') | float(0) }}"
+      bank_current: "{{ states('sensor.battery_bank_current') | float(0) }}"
+      data_ok: "{{ min_cell > 2.0 and avg_cell > 2.0 }}"
+      inverter_on: "{{ is_state('switch.zm_switch_inverter', 'on') }}"
+      inverter_online: >
+        {{ states('select.solarinverter_charger_source_priority') not in ['unavailable', 'unknown'] }}
+      cutoff: "{{ states('input_number.battery_cell_cutoff') | float(3.00) }}"
+      restore: "{{ states('input_number.battery_cell_restore') | float(3.10) }}"
+      charger_now: "{{ states('select.solarinverter_charger_source_priority') }}"
+      bulk_now: "{{ states('select.powmr_inverter_bulk_charging_voltage') | float(0) }}"
+      grid_on_thr: "{{ states('input_number.battery_grid_charge_on') | float(3.12) }}"
+      grid_off_thr: "{{ states('input_number.battery_grid_charge_off') | float(3.30) }}"
+      charger_target: >
+        {% if winter %}Solar and Utility
+        {% elif min_cell < grid_on_thr %}Solar and Utility
+        {% elif charger_now == 'Solar and Utility' and avg_cell < grid_off_thr %}Solar and Utility
+        {% else %}Only Solar{% endif %}
+      grid_current_target: >
+        {{ (states('input_select.battery_winter_grid_current') if winter else '2') | int(2) }}
+
+    action:
+      - choose:
+          # ===== 1. ЗАХИСТ (миттєво) =====
+          - conditions:
+              - condition: trigger
+                id: Protect
+              - condition: template
+                value_template: "{{ inverter_on }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.zm_switch_inverter
+              - action: telegram_bot.send_message
+                continue_on_error: true
+                data:
+                  entity_id:
+                    - notify.telegram_bot_6884903563_469022248
+                  title: Батарея
+                  message: >-
+                    Інвертор ВИМКНЕНО: min cell {{ min_cell }} V (поріг {{ cutoff }} V)
+
+          # ===== 2. Сповіщення =====
+          - conditions:
+              - condition: trigger
+                id: BmsOffline
+            sequence:
+              - action: telegram_bot.send_message
+                continue_on_error: true
+                data:
+                  entity_id:
+                    - notify.telegram_bot_6884903563_469022248
+                  title: Батарея
+                  message: >-
+                    На зв'язку лише {{ states('sensor.battery_bank_bms_online') }} з 3 BMS.
+                    Захист по min cell неповний!
+
+          - conditions:
+              - condition: trigger
+                id: ErrorCode
+            sequence:
+              - action: telegram_bot.send_message
+                continue_on_error: true
+                data:
+                  entity_id:
+                    - notify.telegram_bot_6884903563_469022248
+                  title: Інвертор
+                  message: "Fault! Код: {{ states('sensor.powmr_inverter_error_code') }}"
+
+          - conditions:
+              - condition: trigger
+                id: Frequency60
+            sequence:
+              - action: telegram_bot.send_message
+                continue_on_error: true
+                data:
+                  entity_id:
+                    - notify.telegram_bot_6884903563_469022248
+                  title: Інвертор
+                  message: >-
+                    Увага, частота інвертора
+                    {{ states('sensor.solarinverter_target_output_frequency') }}
+
+          # ===== 3. Регулярна перевірка =====
+          - conditions:
+              - condition: trigger
+                id: Evaluate
+              - condition: template
+                value_template: "{{ data_ok }}"
+            sequence:
+              # 3.1 Захист (страховка): якщо поріг уже перетнуто раніше
+              - if:
+                  - condition: template
+                    value_template: "{{ inverter_on and min_cell < cutoff }}"
+                then:
+                  - action: switch.turn_off
+                    target:
+                      entity_id: switch.zm_switch_inverter
+                  - action: telegram_bot.send_message
+                    continue_on_error: true
+                    data:
+                      entity_id:
+                        - notify.telegram_bot_6884903563_469022248
+                      title: Батарея
+                      message: >-
+                        Інвертор ВИМКНЕНО: min cell {{ min_cell }} V (поріг {{ cutoff }} V)
+                  - stop: "Інвертор вимкнено захистом"
+
+              # 3.2 Ввімкнення: інвертор вимкнений, банки відновились, є сонце (заряд > 15 A)
+              - if:
+                  - condition: template
+                    value_template: "{{ not inverter_on and min_cell > restore and bank_current > 15 }}"
+                then:
+                  - action: switch.turn_on
+                    target:
+                      entity_id: switch.zm_switch_inverter
+                  - action: script.turn_on
+                    target:
+                      entity_id: script.inverter_after_power_on
+                  - action: telegram_bot.send_message
+                    continue_on_error: true
+                    data:
+                      entity_id:
+                        - notify.telegram_bot_6884903563_469022248
+                      title: Батарея
+                      message: >-
+                        Інвертор УВІМКНЕНО: min cell {{ min_cell }} V, заряд {{ bank_current }} A.
+                        Ставлю SBU + Only Solar.
+                  - stop: "Інвертор увімкнено, налаштування — у скрипті"
+
+              # Далі — лише коли інвертор увімкнений і на зв'язку
+              - condition: template
+                value_template: "{{ inverter_on and inverter_online }}"
+
+              # 3.3 Батареї наситились → знизити bulk/float
+              #     avg >= 3.40 V (~54.4 V) і сумарний струм заряду < 1.5 A
+              - if:
+                  - condition: template
+                    value_template: "{{ avg_cell >= 3.40 and bank_current < 1.5 and bulk_now > 54 }}"
+                then:
+                  - action: select.select_option
+                    continue_on_error: true
+                    target:
+                      entity_id: select.powmr_inverter_bulk_charging_voltage
+                    data:
+                      option: "53.6"
+                  - delay: "00:00:03"
+                  - action: select.select_option
+                    continue_on_error: true
+                    target:
+                      entity_id: select.powmr_inverter_floating_charging_voltage
+                    data:
+                      option: "53.6"
+                  - delay: "00:00:03"
+
+              # 3.4 Батареї просіли (avg < 3.335 V ~ 53.35 V) → повернути bulk/float
+              - if:
+                  - condition: template
+                    value_template: "{{ avg_cell < 3.335 and 0 < bulk_now < 54.1 }}"
+                then:
+                  - action: select.select_option
+                    continue_on_error: true
+                    target:
+                      entity_id: select.powmr_inverter_bulk_charging_voltage
+                    data:
+                      option: "54.6"
+                  - delay: "00:00:03"
+                  - action: select.select_option
+                    continue_on_error: true
+                    target:
+                      entity_id: select.powmr_inverter_floating_charging_voltage
+                    data:
+                      option: "54.6"
+                  - delay: "00:00:03"
+
+              # 3.5 Пріоритет заряду (пишемо лише при зміні)
+              - if:
+                  - condition: template
+                    value_template: "{{ charger_now != charger_target }}"
+                then:
+                  - action: select.select_option
+                    continue_on_error: true
+                    target:
+                      entity_id: select.solarinverter_charger_source_priority
+                    data:
+                      option: "{{ charger_target }}"
+                  - delay: "00:00:03"
+
+              # 3.6 Струм заряду з мережі
+              - if:
+                  - condition: template
+                    value_template: >
+                      {{ states('select.solarinverter_utility_charge_current') | int(-1) != grid_current_target }}
+                then:
+                  - action: select.select_option
+                    continue_on_error: true
+                    target:
+                      entity_id: select.solarinverter_utility_charge_current
+                    data:
+                      option: "{{ grid_current_target | string }}"

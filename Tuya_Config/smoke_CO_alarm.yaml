@@ -1,0 +1,46 @@
+name: Smart Din Rail Meter(AT2P) 2
+products:
+  - id: ks1pvdia7ogdxb8m
+    name: Smoke CO compound alarm
+entities:
+  - entity: binary_sensor
+    class: smoke
+    name: Smoke
+    dps:
+      - id: 1
+        type: string
+        name: sensor
+        optional: true
+        mapping:
+          - dps_val: normal
+            value: false
+          - value: true
+  - entity: binary_sensor
+    category: diagnostic
+    name: CO
+    class: smoke
+    dps:
+      - id: 18
+        type: string
+        name: sensor
+        optional: true
+        mapping:
+          - dps_val: normal
+            value: false
+          - value: true
+  - entity: sensor
+    class: battery
+    category: diagnostic
+    dps:
+      - id: 14
+        type: string
+        name: sensor
+        unit: "%"
+        mapping:
+          - dps_val: low
+            value: 20
+          - dps_val: middle
+            value: 50
+          - dps_val: high
+            value: 80
+

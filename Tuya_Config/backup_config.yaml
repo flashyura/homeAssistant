@@ -1,0 +1,471 @@
+mqtt:
+  host: core-mosquitto
+  user: flash
+  password: 1Qazxsw2
+
+database:
+  path: /config/frigate.db
+
+ffmpeg:
+  hwaccel_args: preset-vaapi
+  #- preset-intel-qsv-h265
+  #- preset-intel-qsv-h264
+  output_args:
+    record: preset-record-generic-audio-aac
+
+detectors:
+  #  cpu1:
+  #    type: cpu
+  ov:
+    type: openvino
+    device: GPU #auto
+    # model:
+    #   path: /openvino-model/ssdlite_mobilenet_v2.xml
+
+model:
+  width: 300
+  height: 300
+  input_tensor: nhwc
+  input_pixel_format: bgr
+  labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+  path: /openvino-model/ssdlite_mobilenet_v2.xml
+
+record:
+  enabled: true
+  expire_interval: 60
+  retain:
+    days: 7
+    mode: motion #all, motion, and active_objects
+  events:
+    retain:
+      default: 30
+      mode: motion
+    pre_capture: 5
+    post_capture: 5
+
+snapshots:
+  enabled: true
+  retain:
+    default: 30
+
+audio:
+  enabled: false
+  max_not_heard: 15
+  # Optional: Configure the min rms volume required to run audio detection (default: shown below)
+  # As a rule of thumb:
+  #  - 200 - high sensitivity
+  #  - 500 - medium sensitivity
+  #  - 1000 - low sensitivity
+  min_volume: 500
+  listen:
+    - bark
+    - fire_alarm
+    - scream
+    - speech
+    - yell
+
+objects:
+  track:
+    - person
+    - face
+    - car
+    - dog
+    - cat
+
+motion:
+  threshold: 30
+  lightning_threshold: 0.8
+  contour_area: 10
+  frame_alpha: 0.01
+
+birdseye:
+  enabled: true
+  mode: objects
+  inactivity_threshold: 15
+
+go2rtc:
+  rtsp:
+    default_query: video=all&audio=all  #"video&audio"
+  streams:
+    Enter2DoorBell:
+      - ffmpeg:https://192.168.0.65/flv?port=1935&app=bcs&stream=channel0_ext.bcs&user=flash&password=1Qazxsw2#audio=copy#video=copy#audio=opus
+      - rtsp://flash:1Qazxsw2@192.168.0.65:554/h264Preview_01_sub
+    camera.enter1:
+      - rtsp://192.168.0.1:554/user=flash&password=1Qazxsw2&channel=1&stream=0.sdp
+    camera.enter2:
+      - rtsp://192.168.0.46:554/user=flash&password=1Qazxsw2&channel=1&stream=0.sdp
+  #camera.enter2Doorbell:
+ #   -  rtsp://admin:1Qazxsw2@192.168.0.63:554/h264Preview_01_main
+    camera.garage:
+      - rtsp://192.168.0.54:554/user=flash&password=1Qazxsw2&channel=1&stream=0.sdp
+    camera.fatherGarage:
+      - rtsp://192.168.0.253:554/user=flash&password=1Qazxsw2&channel=1&stream=0.sdp
+    camera.yard:
+      - rtsp://192.168.0.6:554/user=flash&password=1Qazxsw2&channel=1&stream=0.sdp
+    camera.back:
+      - rtsp://192.168.0.73:554
+
+
+    camera.enter1Sub:
+      - rtsp://192.168.0.1:554/user=flash&password=1Qazxsw2&channel=1&stream=1.sdp
+    camera.enter2Sub:
+      - ffmpeg:camera.enter2#video=h264#width=640#height=720#hardware=vaapi
+  #    - rtsp://192.168.0.46:554/user=flash&password=1Qazxsw2&channel=1&stream=1.sdp
+    Enter2DoorbellSub:
+      - rtsp://flash:1Qazxsw2@192.168.0.65:554/h264Preview_01_main
+  #  - ffmpeg:camera.enter2DoorbellSub#audio=opus
+  #  -  ffmpeg:rtsp://admin:1Qazxsw2@192.168.0.63:554/h264Preview_01_sub#audio=pcm#audio=volume
+    camera.garageSub:
+      - rtsp://192.168.0.54:554/user=flash&password=1Qazxsw2&channel=1&stream=1.sdp
+    camera.fatherGarageSub:
+      - rtsp://192.168.0.253:554/user=flash&password=1Qazxsw2&channel=1&stream=1.sdp
+    camera.yardSub:
+      - rtsp://192.168.0.6:554/user=flash&password=1Qazxsw2&channel=1&stream=1.sdp
+
+#    snapshot_Enter2: onvif://flash:1Qazxsw2@192.168.0.46:80?subtype=000&snapshot
+#    snapshot_Garage: onvif://flash:1Qazxsw2@192.168.0.54:80?subtype=000&snapshot
+  #webrtc:
+  #  candidates:
+  #    - 192.168.x.xx
+  #ffmpeg:
+  #  bin: ffmpeg
+  #  volume: "-af \"volume=30dB\""
+
+cameras:
+  Enter2DoorBell:
+    detect:
+      fps: 5
+    live:
+      stream_name: Enter2DoorBell
+    ffmpeg:
+      inputs:
+        - path: rtsp://flashha:8554/Enter2DoorbellSub
+          roles:
+            - record
+        - path: rtsp://flashha:8554/Enter2DoorBell #rtsp://admin:1Qazxsw2@192.168.0.63:554/h264Preview_01_sub
+          roles:
+            - detect
+      output_args:
+        record: preset-record-generic-audio-copy
+
+    motion:
+      mask: 0.997,0,0.996,0.489,0.498,0.539,0.413,0.594,0.259,0.551,0.004,0.544,0.003,0.002
+      threshold: 50
+      contour_area: 10
+      improve_contrast: 'true'
+    zones:
+      zone_Road:
+        coordinates: 0.991,0.497,0.994,0.648,0.529,0.84,0.008,0.821,0,0.554
+        loitering_time: 0
+      zone_Enter2:
+        coordinates: 1,0.985,0.834,0.806,0.324,0.86,0.34,1
+        loitering_time: 0
+    review:
+      alerts:
+        required_zones:
+          - zone_Enter2
+          - zone_Road
+      detections:
+        required_zones:
+          - zone_Enter2
+          - zone_Road
+  Enter1:
+    detect:
+      fps: 5
+
+    ffmpeg:
+      inputs:
+        - path: rtsp://flashha:8554/camera.enter1Sub #rtsp://192.168.0.36:554/user=flash&password=1Qazxsw2&channel=1&stream=0.sdp
+          roles:
+            - detect
+        - path: rtsp://flashha:8554/camera.enter1 #rtsp://192.168.0.36:554/user=flash&password=1Qazxsw2&channel=1&stream=0.sdp
+          roles:
+            - record
+
+    #rtmp:
+    #  enabled: true
+
+    birdseye:
+      order: 0
+    motion:
+      mask:
+        - 0,0.15,0,0.347,0.417,0.126,0.42,0.192,0.4,0.297,0.792,0.433,0.764,0.126,0.841,0.142,0.848,0.065,1,0.069,1,0,0.811,0,0.472,0,0,0
+        - 0,0.752,0.8,0.581,1,0.538,1,0.493,0,0.481
+        - 0.708,1,1,1,1,0.843
+      threshold: 40
+      contour_area: 10
+      improve_contrast: 'true'
+    zones:
+      zone_Road:
+        coordinates: 184,720,640,499,640,362,0,516,0,688
+      zone_Enter1:
+        coordinates: 497,186,482,294,489,353,90,348,0,270,261,85
+      zone_HouseFasad:
+        coordinates: 640,145,640,312,527,96,540,38
+
+    review:
+      detections:
+        required_zones:
+          - zone_Enter1
+          - zone_HouseFasad
+          - zone_Road
+      alerts:
+        required_zones:
+          - zone_Enter1
+          - zone_HouseFasad
+          - zone_Road
+    objects:
+      filters:
+        car:
+          mask:
+            - 0.775,0.623,0.662,0.674,0.598,0.733,0.595,0.796,0.705,0.811,0.97,0.706,0.88,0.638
+            - 0.409,0.018,0.37,0.077,0.448,0.093,0.52,0.047
+  Enter2:
+    detect:
+      fps: 5
+    ffmpeg:
+      inputs:
+        - path: rtsp://flashha:8554/camera.enter2 #rtsp://192.168.0.46:554/user=flash&password=1Qazxsw2&channel=1&stream=0.sdp
+          roles:
+            - record
+            - detect
+    birdseye:
+      order: 1
+    motion:
+      mask:
+        - 0,0,1,0,1,0.139,0.894,0.116,0.832,0.101,0.782,0.103,0.775,0.105,0.721,0.13,0.667,0.134,0.577,0.127,0.513,0.114,0.445,0.138,0.367,0.115,0.293,0.091,0.22,0.095,0.083,0.091,0,0.101
+        - 0,0.501,0.572,0.503,0.535,0.341,0.447,0.331,0.428,0.257,0.381,0.189,0.319,0.152,0.257,0.126,0.228,0.13,0.184,0.143,0.16,0.183,0.138,0.229,0.073,0.22,0,0.216
+        - 0,0.624,0.006,0.874,0.59,0.765,0.59,0.765,0.574,0.58
+        - 0.996,0.813,0.698,0.907,0.657,0.826,0.507,0.843,0.527,0.998,0.996,0.998
+      threshold: 40
+      contour_area: 10
+      improve_contrast: 'true'
+    zones:
+      zone_Road:
+        coordinates: 0,540,2280,729,2283,368,0,247
+      zone_Enter2_Gate:
+        coordinates: 2276,815,2304,1291,1569,1290,1395,746
+
+      zone_Sysidka:
+        coordinates: 0.544,0.506,0.557,0.578,0.009,0.619,0.004,0.516
+        loitering_time: 0
+        objects: person
+    review:
+      detections:
+        required_zones:
+          - zone_Enter2_Gate
+          - zone_Road
+      alerts:
+        required_zones:
+          - zone_Road
+          - zone_Enter2_Gate
+  Garage:
+    detect:
+      fps: 5
+    ffmpeg:
+      inputs:
+        - path: rtsp://flashha:8554/camera.garage
+          roles:
+            - detect
+            - record
+    birdseye:
+      order: 2
+    motion:
+      mask:
+        - 0,0.157,0.092,0.108,0.112,0,0,0
+        - 1,0,1,0.056,0.85,0.142,0.627,0.082,0.523,0.219,0.3,0.372,0.135,0.176,0.124,0
+        - 1,0.788,1,1,0.707,0.627,0.67,0.579,0.707,0.498,1,0.5
+        - 0.002,0.25,0.004,0.591,0.124,0.583,0.15,0.698,0.274,0.694,0.326,0.503,0.131,0.499
+      threshold: 35
+      contour_area: 10
+      improve_contrast: 'true'
+    zones:
+      zone_Gazon:
+        coordinates: 0.101,0.169,0.259,0.373,0.111,0.44,0,0.211
+        loitering_time: 0
+        objects:
+          - cat
+          - dog
+          - person
+      zone_YuraSide:
+        coordinates: 
+          0.16,0.442,0.514,0.259,0.638,0.091,0.991,0.055,0.994,0.484,0.597,0.492,0.595,0.529,0.864,0.993,0.008,0.993,0.013,0.477
+        loitering_time: 0
+    review:
+      alerts:
+        required_zones:
+          - zone_Gazon
+          - zone_YuraSide
+      detections:
+        required_zones:
+          - zone_Gazon
+          - zone_YuraSide
+    objects:
+      filters:
+        car:
+          mask: 0.456,0.599,0.574,0.606,0.567,0.516,0.486,0.513
+  FatherGarage:
+    detect:
+      fps: 5
+    ffmpeg:
+      inputs:
+        - path: rtsp://flashha:8554/camera.fatherGarage
+          roles:
+            - detect
+            - record
+    birdseye:
+      order: 3
+    motion:
+      mask:
+        - 1,0,1,0.498,0.76,0.342,0.707,0.264,0.714,0.167,0.636,0.098,0.649,0
+        - 0.253,0.89,0.431,0.549,0.433,0.496,0.187,0.498,0.214,0.568,0.267,0.591,0.16,0.685,0.17,0.732,0.169,0.875
+        - 0.287,0,0.291,0.142,0.099,0.199,0.006,0.159,0.006,0.005
+        - 0.595,0.506,0.593,0.539,0.726,0.795,0.931,0.788,0.996,0.506
+      threshold: 35
+      contour_area: 10
+      improve_contrast: 'true'
+    objects:
+      filters:
+        car:
+          mask: 638,2180,978,1419,1205,1426,1246,2262
+
+    zones:
+      zone_FatherSide:
+        coordinates: 
+          0.003,0.021,0.609,0.035,0.623,0.102,0.776,0.133,0.715,0.364,0.852,0.432,0.999,0.514,0.995,0.994,0.068,0.994,0.146,0.894,0.259,0.894,0.449,0.544,0.455,0.482,0.004,0.482
+        loitering_time: 0
+      zone_Sysidka:
+        coordinates: 0.181,0.509,0.204,0.573,0.245,0.593,0.081,0.754,0.004,0.672,0.008,0.64
+        inertia: 3
+        loitering_time: 0
+        objects: person
+    review:
+      alerts:
+        required_zones:
+          - zone_FatherSide
+          - zone_Sysidka
+      detections:
+        required_zones:
+          - zone_Sysidka
+          - zone_FatherSide
+  Yard:
+    detect:
+      fps: 5
+    ffmpeg:
+      inputs:
+        - path: rtsp://flashha:8554/camera.yardSub
+          roles:
+            - detect
+        - path: rtsp://flashha:8554/camera.yard
+          roles:
+            - record
+    birdseye:
+      order: 4
+    audio:
+      enabled: false
+
+    motion:
+      mask:
+        - 1,0,1,0.375,0.733,0.379,0.662,0.15,0.558,0.125,0.022,0.201,0.12,0.469,0,0.47,0,0
+        - 0,0.761,0.466,0.711,0.478,0.621,0.783,0.653,0.848,1,1,1,1,0.485,0,0.481
+      threshold: 35
+      contour_area: 10
+      improve_contrast: 'true'
+    zones:
+      zone_Gazone:
+        coordinates: 0,0.964,0.881,1,1,0.819,0.505,0.658,0,0.772
+        inertia: 3
+        loitering_time: 0
+        objects:
+          - person
+          - dog
+          - cat
+      zone_Pool:
+        coordinates: 0.148,0.49,0.819,0.487,0.992,0.271,0.483,0.122,0.026,0.21
+        inertia: 3
+        loitering_time: 0
+        objects:
+          - person
+          - cat
+          - dog
+    review:
+      alerts:
+        required_zones:
+          - zone_Gazone
+          - zone_Pool
+      detections:
+        required_zones:
+          - zone_Gazone
+          - zone_Pool
+  Back:
+    detect:
+      fps: 5
+    ffmpeg:
+      inputs:
+        - path: rtsp://flashha:8554/camera.back
+          roles:
+            - record
+            - detect
+    birdseye:
+      order: 5
+    audio:
+      enabled: false
+    motion:
+      mask:
+        - 1,0,1,0.416,0.941,0.49,0.862,0.572,0.73,0.472,0.708,0.33,0.743,0.108,0,0.116,0,0,0.808,0
+        - 0.711,1,0.779,0.638,0.634,0.35,0.136,0.731,0.044,0.192,0,0.172,0,1
+      threshold: 45
+      contour_area: 10
+      improve_contrast: 'true'
+    objects:
+      filters:
+        person:
+          mask:
+            - 307,795,399,768,936,525,995,521
+            - 936,525,995,521,999,443,925,446
+    zones:
+      zone_Pool:
+        coordinates: 
+          0.725,0.315,0.774,0.294,0.86,0.592,0.939,0.497,1,0.548,0.983,0.981,0.698,0.992,0.697,0.492,0.147,0.688,0.11,0.472
+        inertia: 3
+        loitering_time: 0
+        objects:
+          - person
+          - cat
+          - dog
+      zone_Besetka:
+        coordinates: 0.321,0.414,0.707,0.307,0.711,0.169,0.206,0.177,0.219,0.403,0.307,0.382
+        loitering_time: 0
+        objects:
+          - person
+          - dog
+          - cat
+    review:
+      alerts:
+        required_zones:
+          - zone_Pool
+          - zone_Besetka
+      detections:
+        required_zones:
+          - zone_Pool
+          - zone_Besetka
+version: 0.14
+camera_groups:
+  Ворота:
+    order: 1
+    icon: LuBike
+    cameras:
+      - Enter1
+      - Enter2
+  Гаражі:
+    order: 2
+    icon: LuAlertCircle
+    cameras:
+      - FatherGarage
+      - Garage
+  Галявина:
+    order: 3
+    icon: LuApple
+    cameras:
+      - Yard
+      - Back

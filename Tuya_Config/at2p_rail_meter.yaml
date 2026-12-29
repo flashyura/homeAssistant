@@ -1,0 +1,105 @@
+name: Smart Din Rail Meter(AT2P) 2
+products:
+  - id: gyq1uajrtzfe68e0
+    name: AT2PBWP
+entities:
+  - entity: switch
+    class: outlet
+    dps:
+      - id: 1
+        type: boolean
+        name: switch
+  - entity: sensor
+    category: diagnostic
+    name: Total Energy
+    class: energy
+    dps:
+      - id: 123
+        name: sensor
+        type: integer
+        unit: kWh
+        class: total_increasing
+        mapping:
+          - scale: 1000
+  - entity: sensor
+    category: diagnostic
+    class: current
+    name: Total current
+    dps:
+      - id: 18
+        name: sensor
+        type: integer
+        class: measurement
+        force: true
+        unit: A
+        mapping:
+          - scale: 1000
+  - entity: sensor
+    category: diagnostic
+    class: power
+    name: Total active power
+    dps:
+      - id: 19
+        name: sensor
+        type: integer
+        class: measurement
+        force: true
+        unit: W
+        mapping:
+          - scale: 100
+  - entity: sensor
+    category: diagnostic
+    class: voltage
+    dps:
+      - id: 20
+        name: sensor
+        type: integer
+        class: measurement
+        force: true
+        unit: V
+        mapping:
+          - scale: 100
+  - entity: sensor
+    category: diagnostic
+    class: power_factor
+    name: Power factor
+    dps:
+      - id: 134
+        name: sensor
+        type: integer
+        class: measurement
+        mapping:
+          - scale: 100
+  - entity: number
+    name: Data refresh interval
+    category: config
+    translation_key: timer
+    dps:
+      - id: 125
+        type: integer
+        optional: true
+        name: value
+        unit: s
+        range:
+          min: 1
+          max: 90
+  - entity: switch
+    name: Real time data refresh
+    icon: "mdi:restart"
+    category: config
+    dps:
+      - id: 126
+        type: boolean
+        optional: true
+        name: switch
+  - entity: sensor
+    category: diagnostic
+    class: frequency
+    dps:
+      - id: 133
+        type: integer
+        name: sensor
+        unit: Hz
+        class: measurement
+        mapping:
+          - scale: 100
